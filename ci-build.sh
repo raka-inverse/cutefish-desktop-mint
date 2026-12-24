@@ -103,7 +103,7 @@ do
 
         case "$component" in
             cutefish-toolkit|cutefish-framework)
-                dpkg -i packages/"${component}"_*.deb
+                apt-get install -y --no-install-recommends --no-remove ./packages/"${component}"_*.deb
                 ;;
         esac
 
