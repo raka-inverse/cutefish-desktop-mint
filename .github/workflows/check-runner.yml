@@ -1,0 +1,59 @@
+name: Check GitHub Runner Hardware
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/check-runner.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  hardware-info:
+    runs-on: ubuntu-26.04
+
+    steps:
+      - name: Operating System
+        run: |
+          cat /etc/os-release
+          uname -a
+
+      - name: CPU Information
+        run: |
+          lscpu
+          echo "Available CPU threads:"
+          nproc
+
+      - name: RAM and Swap
+        run: |
+          free -h
+          swapon --show
+
+      - name: Storage Information
+        run: |
+          df -h /
+          lsblk
+
+      - name: Compiler Information
+        run: |
+          gcc --version || true
+          g++ --version || true
+          clang --version || true
+          cmake --version || true
+          ninja --version || true
+
+      - name: Container Support
+        run: |
+          docker --version || true
+          podman --version || true
+
+      - name: Runner Summary
+        run: |
+          echo "CPU Model:"
+          grep -m1 'model name' /proc/cpuinfo
+          echo "CPU Threads: $(nproc)"
+          echo "RAM:"
+          free -h
+          echo "Available Storage:"
+          df -h /
