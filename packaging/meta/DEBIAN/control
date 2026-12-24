@@ -1,0 +1,9 @@
+Package: cutefish-desktop-mint27
+Version: 1.0+mint27.1
+Architecture: all
+Maintainer: Local Builder <builder@localhost>
+Section: metapackages
+Priority: optional
+Depends: cutefish-toolkit, cutefish-framework, cutefish-core, cutefish-compositor, cutefish-filemanager, cutefish-settings, cutefish-icon-theme, cutefish-wallpapers, xdg-desktop-portal-cutefish, cutefish-terminal, cutefish-qt-plugins
+Description: Cutefish Wayland desktop selection for Linux Mint 27
+ Selects desktop components while retaining the existing login manager.

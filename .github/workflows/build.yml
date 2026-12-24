@@ -1,0 +1,130 @@
+name: Build Cutefish Desktop Mint 27
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cutefish-mint27-build
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Native AMD64 DEB Build
+    runs-on: ubuntu-26.04
+    timeout-minutes: 330
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Runner hardware information
+        run: |
+          lscpu
+          free -h
+          df -h /
+          docker --version
+
+      - name: Verify build files
+        run: |
+          set -e
+
+          test -s versions.lock
+          test -s ci-build.sh
+          test -s ci-validate.sh
+          test -s scripts/ci-fetch.sh
+          test -s scripts/deps
+
+          bash -n ci-build.sh
+          bash -n ci-validate.sh
+          bash -n scripts/ci-fetch.sh
+
+          echo "Build files verified"
+
+      - name: Prepare directories
+        run: |
+          mkdir -p logs
+          mkdir -p packages
+          mkdir -p build
+          mkdir -p sources
+          mkdir -p dist
+
+      - name: Pull Ubuntu 26.04
+        run: docker pull ubuntu:26.04
+
+      - name: Compile and validate Cutefish
+        run: |
+          docker run --rm \
+            --name cutefish-builder \
+            -v "$GITHUB_WORKSPACE:/workspace" \
+            -w /workspace \
+            -e DEBIAN_FRONTEND=noninteractive \
+            ubuntu:26.04 \
+            bash -euo pipefail -c '
+              bash ci-build.sh
+              bash ci-validate.sh
+            '
+
+      - name: Clean environment installation simulation
+        run: |
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE:/workspace:ro" \
+            -w /workspace \
+            -e DEBIAN_FRONTEND=noninteractive \
+            ubuntu:26.04 \
+            bash -euo pipefail -c '
+              apt-get update
+              apt-get --simulate --no-remove install ./packages/*.deb
+            ' 2>&1 | tee logs/clean-simulation.log
+
+          if grep -Eq 'DOWNGRADED|^Remv |^Inst (cutefish-dm|cutefish-release|cutefish-computer-use|cutefish-plymouth-theme) ' logs/clean-simulation.log; then
+            echo "Unexpected package transaction"
+            exit 1
+          fi
+        shell: bash
+
+      - name: Verify final packages
+        run: |
+          test -s logs/validated
+          sha256sum -c logs/validated
+          sha256sum -c SHA256SUMS
+          ls -lh packages/*.deb
+
+      - name: Prepare distribution
+        run: |
+          mkdir -p dist/packages
+
+          cp packages/*.deb dist/packages/
+          cp SHA256SUMS dist/
+          cp versions.lock dist/
+          cp logs/manifest dist/
+
+          du -sh dist/
+
+      - name: Upload Cutefish DEB packages
+        uses: actions/upload-artifact@v7
+        with:
+          name: cutefish-mint27-amd64
+          path: dist/
+          retention-days: 7
+          compression-level: 0
+          if-no-files-found: error
+
+      - name: Upload diagnostic logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: cutefish-build-logs
+          path: logs/
+          retention-days: 3
+          if-no-files-found: warn
+
+      - name: Final storage information
+        if: always()
+        run: |
+          df -h /
+          du -sh build/ packages/ sources/ || true
