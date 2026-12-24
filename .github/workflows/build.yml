@@ -2,6 +2,16 @@ name: Build Cutefish Desktop Mint 27
 
 on:
   workflow_dispatch:
+    inputs:
+      variant:
+        description: CPU optimization profile
+        required: true
+        default: modern
+        type: choice
+        options:
+          - modern
+          - legacy
+          - both
 
 permissions:
   contents: read
@@ -12,9 +22,18 @@ concurrency:
 
 jobs:
   build:
-    name: Native AMD64 DEB Build
+    name: Native AMD64 DEB (${{ matrix.variant }})
     runs-on: ubuntu-26.04
     timeout-minutes: 330
+
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: ${{ fromJSON(inputs.variant == 'both' && '["legacy","modern"]' || inputs.variant == 'modern' && '["modern"]' || '["legacy"]') }}
+
+    env:
+      BUILD_VARIANT: ${{ matrix.variant }}
+      CACHE_PREFIX: ${{ matrix.variant == 'modern' && 'cutefish-ccache-modern-v1' || 'cutefish-ccache-v1' }}
 
     steps:
       - name: Checkout repository
@@ -24,6 +43,8 @@ jobs:
 
       - name: Runner hardware information
         run: |
+          echo "Build variant: $BUILD_VARIANT"
+          echo "Cache prefix: $CACHE_PREFIX"
           lscpu
           free -h
           df -h /
@@ -38,10 +59,12 @@ jobs:
           test -s ci-validate.sh
           test -s scripts/ci-fetch.sh
           test -s scripts/deps
+          test -s scripts/one
 
           bash -n ci-build.sh
           bash -n ci-validate.sh
           bash -n scripts/ci-fetch.sh
+          bash -n scripts/one
 
           echo "Build files verified"
 
@@ -52,16 +75,19 @@ jobs:
           mkdir -p build
           mkdir -p sources
           mkdir -p dist
+          mkdir -p .ccache
 
       - name: Pull Ubuntu 26.04
         run: docker pull ubuntu:26.04
+
       - name: Restore compiler cache
         uses: actions/cache/restore@v6
         with:
           path: .ccache
-          key: cutefish-ccache-v1-${{ runner.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: ${{ env.CACHE_PREFIX }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            cutefish-ccache-v1-${{ runner.arch }}-
+            ${{ env.CACHE_PREFIX }}-${{ runner.arch }}-
+
       - name: Compile and validate Cutefish
         run: |
           docker run --rm \
@@ -69,11 +95,14 @@ jobs:
             -v "$GITHUB_WORKSPACE:/workspace" \
             -w /workspace \
             -e DEBIAN_FRONTEND=noninteractive \
+            -e BUILD_VARIANT="$BUILD_VARIANT" \
             ubuntu:26.04 \
             bash -euo pipefail -c '
+              echo "CPU profile: $BUILD_VARIANT"
               bash ci-build.sh
               bash ci-validate.sh
             '
+
       - name: Prepare compiler cache
         if: always()
         run: |
@@ -87,7 +116,8 @@ jobs:
         uses: actions/cache/save@v6
         with:
           path: .ccache
-          key: cutefish-ccache-v1-${{ runner.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: ${{ env.CACHE_PREFIX }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
+
       - name: Clean environment installation simulation
         run: |
           docker run --rm \
@@ -122,12 +152,25 @@ jobs:
           cp versions.lock dist/
           cp logs/manifest dist/
 
+          echo "Cutefish Desktop Mint 27" > dist/BUILD-INFO.txt
+          echo "Architecture: amd64" >> dist/BUILD-INFO.txt
+          echo "CPU profile: $BUILD_VARIANT" >> dist/BUILD-INFO.txt
+          echo "Commit: $GITHUB_SHA" >> dist/BUILD-INFO.txt
+
+          if [ "$BUILD_VARIANT" = "modern" ]; then
+            echo "CPU target: x86-64-v3" >> dist/BUILD-INFO.txt
+            echo "Optimization: O3" >> dist/BUILD-INFO.txt
+          else
+            echo "CPU target: x86-64" >> dist/BUILD-INFO.txt
+            echo "Optimization: O2" >> dist/BUILD-INFO.txt
+          fi
+
           du -sh dist/
 
       - name: Upload Cutefish DEB packages
         uses: actions/upload-artifact@v7
         with:
-          name: cutefish-mint27-amd64
+          name: cutefish-mint27-amd64-${{ matrix.variant }}
           path: dist/
           retention-days: 7
           compression-level: 0
@@ -137,7 +180,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: cutefish-build-logs
+          name: cutefish-build-logs-${{ matrix.variant }}
           path: logs/
           retention-days: 3
           if-no-files-found: warn
@@ -146,4 +189,4 @@ jobs:
         if: always()
         run: |
           df -h /
-          du -sh build/ packages/ sources/ || true
+          du -sh build/ packages/ sources/ .ccache/ || true
