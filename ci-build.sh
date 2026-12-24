@@ -20,6 +20,7 @@ apt-get update
 
 apt-get install -y --no-install-recommends \
     build-essential \
+    ccache \
     ca-certificates \
     curl \
     git \
@@ -35,6 +36,21 @@ apt-get install -y --no-install-recommends \
     dpkg-dev \
     $(cat scripts/deps)
 
+export CCACHE_DIR=/workspace/.ccache
+export CCACHE_MAXSIZE=5G
+export CCACHE_COMPRESS=true
+export CCACHE_BASEDIR=/workspace
+export CCACHE_COMPILERCHECK=content
+
+export CMAKE_C_COMPILER_LAUNCHER=ccache
+export CMAKE_CXX_COMPILER_LAUNCHER=ccache
+
+export PATH="/usr/lib/ccache:$PATH"
+
+mkdir -p "$CCACHE_DIR"
+
+ccache --zero-stats
+ccache --show-stats
 echo "=== Downloading upstream sources ==="
 
 bash scripts/ci-fetch.sh

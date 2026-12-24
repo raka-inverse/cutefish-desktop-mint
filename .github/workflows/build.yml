@@ -55,7 +55,13 @@ jobs:
 
       - name: Pull Ubuntu 26.04
         run: docker pull ubuntu:26.04
-
+      - name: Restore compiler cache
+        uses: actions/cache/restore@v6
+        with:
+          path: .ccache
+          key: cutefish-ccache-v1-${{ runner.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            cutefish-ccache-v1-${{ runner.arch }}-
       - name: Compile and validate Cutefish
         run: |
           docker run --rm \
@@ -68,7 +74,20 @@ jobs:
               bash ci-build.sh
               bash ci-validate.sh
             '
+      - name: Prepare compiler cache
+        if: always()
+        run: |
+          if [ -d .ccache ]; then
+            sudo chown -R "$(id -u):$(id -g)" .ccache
+            du -sh .ccache
+          fi
 
+      - name: Save compiler cache
+        if: always()
+        uses: actions/cache/save@v6
+        with:
+          path: .ccache
+          key: cutefish-ccache-v1-${{ runner.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Clean environment installation simulation
         run: |
           docker run --rm \
